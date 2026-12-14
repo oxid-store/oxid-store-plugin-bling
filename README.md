@@ -21,7 +21,7 @@ Quando a loja cancela um pedido (cliente, Admin, MCP ou pagamento que venceu), o
 
 ## Requisitos
 
-- OxidStore com suporte a nota fiscal (`invoice_data` e `record_invoice`), a primeira versão depois da `0.0.16-beta`.
+- OxidStore com suporte a nota fiscal (`invoice_data` e `record_invoice`), a primeira versão depois da `0.0.17-beta`.
 - Em **Configurações → Checkout**, ligue **Pedir CPF/CNPJ em todo checkout**. Sem documento não há NF-e.
 - No Bling: dados fiscais da empresa, certificado digital, natureza de operação e série da NF-e configurados, e uma forma de pagamento ativa para cada meio que a loja usa.
 

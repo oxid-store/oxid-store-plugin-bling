@@ -5,7 +5,7 @@
   "author": "OxidStore",
   "type": "integration",
   "category": "fiscal",
-  "min_oxidstore_version": "0.0.16-beta",
+  "min_oxidstore_version": "0.0.17-beta",
   "description": "Sends paid orders to Bling (contact, products and sales order), cancels the sales order when the store cancels, optionally requests the NF-e, and records the invoice back on the order.",
   "permissions": ["api.bling.com.br"],
   "integration": {
