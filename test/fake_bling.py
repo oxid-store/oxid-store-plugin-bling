@@ -35,6 +35,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         self.handle_any("POST")
 
+    def do_PATCH(self):
+        self.handle_any("PATCH")
+
     def handle_any(self, method):
         url = urlparse(self.path)
         raw = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
@@ -104,6 +107,13 @@ class Handler(BaseHTTPRequestHandler):
             if missing or abs(total - sum(p["valor"] for p in body["parcelas"])) > 0.005:
                 return self.reply(400, {"error": {"type": "VALIDATION_ERROR", "fields": [{"element": f} for f in missing or ["parcelas"]]}})
             return self.reply(201, {"data": {"id": self.new("sales", body)}})
+        if path == "/situacoes/modulos":
+            return self.reply(200, {"data": [{"id": 5, "nome": "Compras"}, {"id": 8, "nome": "Vendas"}]})
+        if path == "/situacoes/modulos/8":
+            return self.reply(200, {"data": [{"id": 6, "nome": "Em aberto"}, {"id": 12, "nome": "Cancelado"}]})
+        if method == "PATCH" and len(parts) == 5 and parts[3] == "situacoes":
+            state["sales"][parts[2]]["situacao"] = int(parts[4])
+            return self.reply(200, {})
         if len(parts) == 4 and parts[3] == "gerar-nfe":
             number = self.new("nfe", {"sale": parts[2], "sent": False})
             return self.reply(201, {"idNotaFiscal": number})
@@ -122,7 +132,9 @@ class Handler(BaseHTTPRequestHandler):
                 "numeroPedidoLoja": state["sales"][nfe["sale"]]["numeroLoja"]}})
         if len(parts) == 3 and parts[0] == "pedidos":
             found = [int(i) for i, n in state["nfe"].items() if n["sale"] == parts[2]]
-            return self.reply(200, {"data": {"id": int(parts[2]), "notaFiscal": {"id": found[0] if found else 0}}})
+            situation = state["sales"][parts[2]].get("situacao", 6)
+            return self.reply(200, {"data": {"id": int(parts[2]), "situacao": {"id": situation},
+                                             "notaFiscal": {"id": found[0] if found else 0}}})
         self.reply(404, {"error": {"type": "RESOURCE_NOT_FOUND"}})
 
 

@@ -17,6 +17,8 @@ Quando um pedido é pago:
 
 Com a opção desligada (o padrão), a nota que você emitir no Bling volta pelo webhook.
 
+Quando a loja cancela um pedido (cliente, Admin, MCP ou pagamento que venceu), o plugin põe o pedido de venda como **Cancelado** no Bling. **A nota fiscal é com você:** o plugin não cancela nem devolve NF-e. Se o pedido já tem nota, o aviso aparece junto do evento na página do plugin no Admin. Um pedido cancelado antes de chegar ao Bling não é criado.
+
 ## Requisitos
 
 - OxidStore com suporte a nota fiscal (`invoice_data` e `record_invoice`), a primeira versão depois da `0.0.16-beta`.
@@ -27,7 +29,7 @@ Com a opção desligada (o padrão), a nota que você emitir no Bling volta pelo
 
 1. No Bling, em **Central de Extensões → Área do Integrador**, crie um aplicativo:
    - **Link de redirecionamento:** `https://SUA-LOJA/api/v1/webhooks/plugins/bling`
-   - **Escopos:** contatos, produtos, pedidos de venda, notas fiscais (NF-e) e formas de pagamento. Mudar os escopos depois exige autorizar de novo.
+   - **Escopos:** contatos, produtos, pedidos de venda, notas fiscais (NF-e), formas de pagamento e situações. Mudar os escopos depois exige autorizar de novo.
 2. Copie o **Client Id** e o **Client Secret** (aba "Informações do app").
 3. `./build.sh` e envie `dist/bling.oxid` em `/admin/plugins`. Confira as permissões: o plugin recebe nome, CPF/CNPJ e endereço dos clientes.
 4. No plugin, cole o Client Id e o Client Secret, invente um **código de autorização** com 16 caracteres ou mais e ative.
@@ -47,8 +49,8 @@ Com a opção desligada (o padrão), a nota que você emitir no Bling volta pelo
 - O refresh token do Bling vale 30 dias; o plugin o renova uma vez por dia. Se a loja ficar fora do ar por mais tempo, autorize de novo.
 - Os dados do cliente ficam no armazenamento do plugin, cifrados, só até o pedido de venda ser criado. Se o pedido for abandonado por falhas, são apagados junto.
 - Pedido com item digital: vai para o Bling, mas a nota não é pedida sozinha.
-- **Ainda não faz:** cancelar o pedido no Bling quando é cancelado na loja, baixar estoque, NFS-e e NFC-e.
-- Não confirmado com o Bling real: nomes dos escopos, o campo `numeroPedidoLoja` em notas emitidas à mão, o formato exato das respostas de `gerar-nfe` e se o pedido de venda precisa de mais campos fiscais.
+- **Ainda não faz:** cancelar ou devolver a NF-e, baixar estoque, NFS-e e NFC-e.
+- Não confirmado com o Bling real: nomes dos escopos, o campo `numeroPedidoLoja` em notas emitidas à mão, o formato exato das respostas de `gerar-nfe`, os nomes "Vendas" e "Cancelado" das situações (há o campo de id na configuração) e se o pedido de venda precisa de mais campos fiscais.
 
 ## Desenvolvimento
 

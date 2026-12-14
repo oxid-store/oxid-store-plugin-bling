@@ -1,15 +1,15 @@
 {
   "slug": "bling",
   "name": "Bling",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "author": "OxidStore",
   "type": "integration",
   "category": "fiscal",
   "min_oxidstore_version": "0.0.16-beta",
-  "description": "Sends paid orders to Bling (contact, products and sales order), optionally requests the NF-e, and records the invoice back on the order.",
+  "description": "Sends paid orders to Bling (contact, products and sales order), cancels the sales order when the store cancels, optionally requests the NF-e, and records the invoice back on the order.",
   "permissions": ["api.bling.com.br"],
   "integration": {
-    "events": ["order.paid"],
+    "events": ["order.paid", "order.canceled"],
     "webhooks": true,
     "schedule_minutes": 5,
     "actions": ["record_invoice", "set_order_external_id"],
@@ -26,6 +26,7 @@
     { "key": "payment_form_credit_card", "label": "Bling payment form id for credit card", "type": "text", "description": "Optional." },
     { "key": "payment_form_boleto", "label": "Bling payment form id for boleto", "type": "text", "description": "Optional." },
     { "key": "payment_form_other", "label": "Bling payment form id for other payments", "type": "text", "description": "Optional. Used for payments that are none of the above." },
+    { "key": "canceled_situation_id", "label": "Bling situation id of a canceled sales order", "type": "text", "description": "Optional. Empty: the situation named Cancelado of the Vendas module." },
     { "key": "api_url", "label": "Bling API address", "type": "text", "default": "https://api.bling.com.br/Api/v3", "description": "Leave as it is. Only tests with a fake Bling change it." }
   ]
 }

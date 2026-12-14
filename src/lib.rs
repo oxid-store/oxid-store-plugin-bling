@@ -14,28 +14,66 @@ use sha2::Sha256;
 #[plugin_fn]
 pub fn on_event(input: String) -> FnResult<String> {
     let input: Value = serde_json::from_str(&input)?;
+    let kind = text(&input["event"], "type");
     let data = &input["invoice_data"];
-    let (order_id, number) = (text(data, "order_id"), text(data, "order_number"));
-    if input["event"]["type"] != "order.paid" || order_id.is_empty() {
+    if text(data, "order_id").is_empty() {
         return Ok(json!({ "ok": true }).to_string());
     }
-    let config = &input["config"];
-    let map_key = job::map_key(number);
-    let mut map = store::get(&map_key)?;
-    let known = map.get(number).is_some();
-    // The same event may arrive twice: an order already in the map is not sent again.
-    if !known {
-        store::set(&job::key(order_id), &json!({ "data": data }))?;
-        if !map.is_object() {
-            map = json!({});
-        }
-        map[number] = json!(order_id);
-        store::set(&map_key, &map)?;
+    Ok(match kind {
+        "order.paid" => paid(&input)?,
+        "order.canceled" => canceled(&input)?,
+        _ => json!({ "ok": true }),
     }
+    .to_string())
+}
+
+fn paid(input: &Value) -> Result<Value, Error> {
+    let data = &input["invoice_data"];
+    let (order_id, number) = (text(data, "order_id"), text(data, "order_number"));
+    // Canceled before this event was delivered: nothing goes to Bling.
+    // The same event may arrive twice: an order already in the map is not sent again.
+    if job::entry(number)?.is_null() {
+        if text(data, "status") == "canceled" {
+            return Ok(json!({ "ok": true }));
+        }
+        store::set(&job::key(order_id), &json!({ "data": data }))?;
+        job::remember(number, "id", order_id)?;
+    }
+    work(input, order_id, None)
+}
+
+fn canceled(input: &Value) -> Result<Value, Error> {
+    let data = &input["invoice_data"];
+    let (order_id, number) = (text(data, "order_id"), text(data, "order_number"));
+    let entry = job::entry(number)?;
+    // Never sent to Bling.
+    if entry.is_null() {
+        return Ok(json!({ "ok": true }));
+    }
+    let note = (!entry["nfe"].is_null() || !data["invoice"].is_null()).then(|| {
+        warn!("order {number} canceled: it has an NF-e, which the plugin leaves as it is");
+        "This order already has an NF-e. The plugin does not cancel or return it: do it in Bling."
+    });
+    let key = job::key(order_id);
+    let mut state = store::get(&key)?;
+    if state.is_null() || state["done"] == true {
+        state = match entry["sale"].as_i64() {
+            Some(sale) => json!({ "number": number, "sale_id": sale }),
+            None => return Ok(json!({ "ok": true, "note": note })),
+        };
+    }
+    state["canceled"] = json!(true);
+    store::set(&key, &state)?;
+    work(input, order_id, note)
+}
+
+/// Goes on with the order's job now; what does not fit continues on the schedule.
+fn work(input: &Value, order_id: &str, note: Option<&str>) -> Result<Value, Error> {
+    let config = &input["config"];
     let mut actions = Vec::new();
     let mut client = Client::new(config, today(&input["event"]["created_at"]));
     job::run(order_id, config, &mut client, &mut actions)?;
-    Ok(json!({ "ok": true, "actions": actions }).to_string())
+    Ok(json!({ "ok": true, "actions": actions, "note": note }))
 }
 
 fn today(rfc3339: &Value) -> &str {
@@ -122,7 +160,7 @@ pub fn on_webhook(input: String) -> FnResult<String> {
         }
     };
     let number = text(&reply["data"], "numeroPedidoLoja");
-    let order_id = if number.is_empty() { Value::Null } else { store::get(&job::map_key(number))?[number].clone() };
+    let order_id = if number.is_empty() { Value::Null } else { job::entry(number)?["id"].clone() };
     let actions: Vec<Value> = order_id
         .as_str()
         .map(|id| mapping::invoice_action(id, &reply["data"]))

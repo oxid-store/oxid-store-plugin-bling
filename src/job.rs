@@ -13,9 +13,24 @@ pub fn key(order_id: &str) -> String {
     format!("secret:job:{order_id}")
 }
 
-/// `map:20260301` holds `order number -> order id`, to find the order of an NF-e from Bling.
+/// `map:20260301` holds the orders of a day, to find the order of an NF-e or of a cancellation.
 pub fn map_key(order_number: &str) -> String {
     format!("map:{}", order_number.split('-').nth(1).unwrap_or("other"))
+}
+
+/// What is kept about an order after its job ends: `{ "id", "sale", "nfe" }` by order number.
+pub fn entry(order_number: &str) -> Result<Value, Error> {
+    Ok(store::get(&map_key(order_number))?[order_number].clone())
+}
+
+pub fn remember(order_number: &str, field: &str, value: impl serde::Serialize) -> Result<(), Error> {
+    let key = map_key(order_number);
+    let mut map = store::get(&key)?;
+    if !map.is_object() {
+        map = json!({});
+    }
+    map[order_number][field] = json!(value);
+    store::set(&key, &map)
 }
 
 struct Job<'a> {
@@ -34,6 +49,62 @@ impl Job<'_> {
     fn keep(&mut self, field: &str, value: Value) -> Result<(), Failure> {
         self.state[field] = value;
         self.save()
+    }
+
+    fn number(&self) -> String {
+        match self.state["number"].as_str() {
+            Some(number) => number.to_string(),
+            None => text(&self.state["data"], "order_number").to_string(),
+        }
+    }
+
+    fn canceled_situation(&self, client: &mut Client) -> Result<i64, Failure> {
+        if let Ok(id) = text(self.config, "canceled_situation_id").trim().parse() {
+            return Ok(id);
+        }
+        if let Some(id) = store::get("situation:canceled")?.as_i64() {
+            return Ok(id);
+        }
+        let named = |reply: &Value, name: &str| {
+            reply["data"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|row| text(row, "nome").eq_ignore_ascii_case(name))
+                .and_then(|row| row["id"].as_i64())
+        };
+        let missing = || Failure::Error("no Cancelado situation found in Bling: set its id in the plugin settings".into());
+        let module = named(&client.call("GET", "/situacoes/modulos", None)?, "Vendas").ok_or_else(missing)?;
+        let reply = client.call("GET", &format!("/situacoes/modulos/{module}"), None)?;
+        let id = named(&reply, "Cancelado").ok_or_else(missing)?;
+        store::set("situation:canceled", &json!(id))?;
+        Ok(id)
+    }
+
+    /// The store canceled the order: cancel the sales order. An NF-e is left to the owner.
+    fn cancel(&mut self, client: &mut Client) -> Result<bool, Failure> {
+        let number = self.number();
+        let mut sale = self.state["sale_id"].as_i64();
+        // The POST of the sales order may have arrived without its answer.
+        if sale.is_none() && self.state["sale_tried"] == true {
+            let reply = client.call("GET", &format!("/pedidos/vendas?numerosLojas%5B%5D={}", encode(&number)), None)?;
+            sale = reply["data"][0]["id"].as_i64();
+            if let Some(id) = sale {
+                self.keep("sale_id", json!(id))?;
+            }
+        }
+        let Some(sale) = sale else {
+            return Ok(true);
+        };
+        let situation = self.canceled_situation(client)?;
+        let reply = client.call("GET", &format!("/pedidos/vendas/{sale}"), None)?;
+        if reply["data"]["notaFiscal"]["id"].as_i64().is_some_and(|id| id > 0) {
+            warn!("order {number} canceled: it has an NF-e, which the plugin leaves as it is");
+        }
+        if reply["data"]["situacao"]["id"].as_i64() != Some(situation) {
+            client.call("PATCH", &format!("/pedidos/vendas/{sale}/situacoes/{situation}"), None)?;
+        }
+        Ok(true)
     }
 
     fn contact(&mut self, client: &mut Client) -> Result<i64, Failure> {
@@ -135,13 +206,17 @@ impl Job<'_> {
             warn!("NF-e of {number} not requested: {reason}");
         }
         // From here on the customer's data is no longer needed.
-        self.state = json!({ "sale_id": id, "want_nfe": wanted && blocker.is_none() });
+        self.state = json!({ "number": number, "sale_id": id, "want_nfe": wanted && blocker.is_none() });
         self.save()?;
+        remember(&number, "sale", id)?;
         Ok(id)
     }
 
     /// `true` when there is nothing left to do for this order.
     fn advance(&mut self, client: &mut Client, actions: &mut Vec<Value>) -> Result<bool, Failure> {
+        if self.state["canceled"] == true {
+            return self.cancel(client);
+        }
         let sale = self.sale(client)?;
         if self.state["want_nfe"] != true {
             return Ok(true);
@@ -166,6 +241,7 @@ impl Job<'_> {
                     }
                 };
                 self.keep("nfe_id", json!(id))?;
+                remember(&self.number(), "nfe", id)?;
                 id
             }
         };

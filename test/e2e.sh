@@ -92,6 +92,46 @@ curl -s -X POST "$FAKE/_set" -d '{"situation":5}' >/dev/null
 sleep 1; run_schedule
 wait_for invoice_is "$ORDER" authorized && pass "the schedule brings the authorization" || fail "schedule: $BODY"
 
+# Cancellations: from the Admin with an NF-e, from the customer without one.
+note_of() { api GET /api/v1/admin/plugin-jobs/bling; jqb '[.[]|select(.event_type=="order.canceled")|.last_error // ""]|join(" ")'; }
+situations() { fake '[.sales[].situacao // 6]|map(select(.==12))|length'; }
+canceled_in_bling() { [ "$(situations)" = "$1" ]; }
+WITH_NFE="$ORDER"
+api PATCH "/api/v1/admin/orders/$WITH_NFE/status" '{"status":"canceled","refund":false}'
+expect_status "the Admin cancels the order" "2??"
+wait_for canceled_in_bling 1 || run_schedule
+wait_for canceled_in_bling 1 && pass "the sales order is canceled in Bling" || fail "cancel: $(fake '.requests[-6:]')"
+[[ "$(note_of)" == *"already has an NF-e"* ]] && pass "the owner reads that the NF-e is left to them" || fail "note: $(note_of)"
+invoice_is "$WITH_NFE" authorized && pass "the NF-e is not touched" || fail "invoice changed: $BODY"
+
+api PUT /api/v1/admin/plugins/bling/config "$(config no)"
+sleep 1; place_paid
+wait_for external_is_set "$ORDER" || { run_schedule; wait_for external_is_set "$ORDER"; }
+api_as "$CUSTOMER_TOKEN" POST "/api/v1/storefront/orders/$ORDER/cancel" '{}'
+expect_status "the customer cancels a paid order" "2??"
+wait_for canceled_in_bling 2 || run_schedule
+wait_for canceled_in_bling 2 && pass "the customer's cancellation reaches Bling" || fail "cancel: $(fake '.requests[-6:]')"
+
+# The same event again: nothing changes in Bling.
+PATCHES="$(fake '[.requests[]|select(.method=="PATCH")]|length')"
+sql "UPDATE plugin_jobs SET status='pending', next_attempt_at=now(), payload=jsonb_build_object('type','order.canceled','entity_type','order','entity_id','$ORDER') WHERE plugin_slug='bling' AND event_type='order.canceled' AND created_at=(SELECT MAX(created_at) FROM plugin_jobs WHERE plugin_slug='bling' AND event_type='order.canceled')" >/dev/null
+requeued_done() { [ "$(sql "SELECT COUNT(*) FROM plugin_jobs WHERE plugin_slug='bling' AND status='pending'")" = 0 ]; }
+wait_for requeued_done; sleep 2
+[ "$(fake '[.requests[]|select(.method=="PATCH")]|length')" = "$PATCHES" ] && canceled_in_bling 2 && pass "a repeated cancel event changes nothing" || fail "repeated cancel: $(fake '.requests[-6:]')"
+
+# Canceled before the payment event reaches the plugin: nothing is created.
+SALES="$(fake '.sales|length')"
+# Hold the payment event back until the order is canceled.
+sql "CREATE FUNCTION e2e_hold() RETURNS trigger LANGUAGE plpgsql AS \$\$ BEGIN IF NEW.event_type='order.paid' THEN NEW.next_attempt_at := now() + interval '1 hour'; END IF; RETURN NEW; END \$\$;
+CREATE TRIGGER e2e_hold BEFORE INSERT ON plugin_jobs FOR EACH ROW EXECUTE FUNCTION e2e_hold();" >/dev/null
+place_paid
+held() { [ "$(sql "SELECT COUNT(*) FROM plugin_jobs WHERE plugin_slug='bling' AND event_type='order.paid' AND status='pending'")" = "$1" ]; }
+wait_for held 1
+api PATCH "/api/v1/admin/orders/$ORDER/status" '{"status":"canceled","refund":false}'
+sql "DROP TRIGGER e2e_hold ON plugin_jobs; DROP FUNCTION e2e_hold(); UPDATE plugin_jobs SET next_attempt_at=now() WHERE plugin_slug='bling' AND status='pending'" >/dev/null
+wait_for held 0 && [ "$(fake '.sales|length')" = "$SALES" ] && pass "an order canceled before it reaches Bling creates nothing" || fail "created: $(fake '.requests[-6:]')"
+[ "$(fake '.rate_limited')" = 0 ] && pass "still within 3 requests a second" || fail "rate limited $(fake .rate_limited)"
+
 [ "$(sql "SELECT COUNT(*) FROM plugin_data WHERE value::text ~ '52998224725|access-[0-9]|refresh-[0-9]'")" = 0 ] \
   && pass "no document or token readable in the plugin storage" || fail "readable secrets in plugin storage"
 grep -qE '52998224725|fake-code|fake-secret' "$HARNESS_DIR/core.log" && fail "document or credential in the core log" || pass "no document or credential in the core log"
