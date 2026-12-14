@@ -2,7 +2,7 @@
 
 Leva os pedidos pagos da loja ao [Bling](https://www.bling.com.br) (API v3) e traz a nota fiscal de volta.
 
-> **Nunca foi testado contra o Bling de verdade.** Foi escrito a partir da documentação pública e testado
+> **Beta: nunca foi testado contra o Bling de verdade.** Foi escrito a partir da documentação pública e testado
 > apenas contra o Bling falso de `test/fake_bling.py`. Antes de usar com vendas reais, faça um pedido de
 > teste e confira no Bling o contato, os produtos, o pedido de venda e a nota.
 
@@ -21,7 +21,7 @@ Quando a loja cancela um pedido (cliente, Admin, MCP ou pagamento que venceu), o
 
 ## Requisitos
 
-- OxidStore com suporte a nota fiscal (`invoice_data` e `record_invoice`), a primeira versão depois da `0.0.17-beta`.
+- OxidStore `0.0.17-beta` ou mais novo.
 - Em **Configurações → Checkout**, ligue **Pedir CPF/CNPJ em todo checkout**. Sem documento não há NF-e.
 - No Bling: dados fiscais da empresa, certificado digital, natureza de operação e série da NF-e configurados, e uma forma de pagamento ativa para cada meio que a loja usa.
 
