@@ -119,12 +119,14 @@ pub fn product(item: &Value) -> Value {
 }
 
 /// Bling's payment type codes: 3 credit card, 15 boleto, 17 Pix, 99 other.
-pub fn payment_kind(method: &str) -> (&'static str, u32) {
+/// The name used in the settings and the Bling payment types that fit. Pix has two: 17 (dynamic)
+/// and 20 (static), the one a new Bling account comes with.
+pub fn payment_kind(method: &str) -> (&'static str, &'static [u32]) {
     match method {
-        "pix" => ("pix", 17),
-        "credit_card" => ("credit_card", 3),
-        "boleto" => ("boleto", 15),
-        _ => ("other", 99),
+        "pix" => ("pix", &[17, 20]),
+        "credit_card" => ("credit_card", &[3]),
+        "boleto" => ("boleto", &[15]),
+        _ => ("other", &[99]),
     }
 }
 
@@ -256,6 +258,11 @@ mod tests {
             "discount_cents": 5, "total_cents": 11475,
             "items": [{ "sku": "A", "title": "Camiseta", "quantity": 2, "unit_price_cents": 4990, "ncm": "61091000", "digital": false }]
         })
+    }
+
+    #[test]
+    fn pix_accepts_the_dynamic_and_the_static_form() {
+        assert_eq!(payment_kind("pix"), ("pix", &[17u32, 20][..]));
     }
 
     #[test]

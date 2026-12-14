@@ -2,9 +2,9 @@
 
 Leva os pedidos pagos da loja ao [Bling](https://www.bling.com.br) (API v3) e traz a nota fiscal de volta.
 
-> **Beta: nunca foi testado contra o Bling de verdade.** Foi escrito a partir da documentação pública e testado
-> apenas contra o Bling falso de `test/fake_bling.py`. Antes de usar com vendas reais, faça um pedido de
-> teste e confira no Bling o contato, os produtos, o pedido de venda e a nota.
+> Testado em uma conta real do Bling: contato, produto, pedido de venda e cancelamento funcionaram.
+> A **NF-e** e o webhook de nota fiscal só foram testados contra o Bling falso de `test/fake_bling.py`.
+> Antes de usar com vendas reais, faça um pedido de teste e confira no Bling.
 
 ## O que ele faz
 
@@ -29,7 +29,18 @@ Quando a loja cancela um pedido (cliente, Admin, MCP ou pagamento que venceu), o
 
 1. No Bling, em **Central de Extensões → Área do Integrador**, crie um aplicativo:
    - **Link de redirecionamento:** `https://SUA-LOJA/api/v1/webhooks/plugins/bling`
-   - **Escopos:** contatos, produtos, pedidos de venda, notas fiscais (NF-e), formas de pagamento e situações. Mudar os escopos depois exige autorizar de novo.
+   - **Escopos** (nenhum precisa de exclusão):
+
+     | Grupo no Bling | Marque |
+     |---|---|
+     | Clientes e Fornecedores | visualizar e gerenciar contatos |
+     | Produtos | visualizar e gerenciar |
+     | Pedidos de Venda | visualizar, gerenciar e gerenciar situações |
+     | Formas de Pagamento | visualizar |
+     | Situações (transições) | visualizar |
+     | Notas Fiscais | visualizar e gerenciar, só se for pedir NF-e |
+
+     Sem uma permissão, o log do servidor mostra `HTTP 403` com o endereço recusado. Mudar os escopos depois exige autorizar de novo, pelo link do passo 5.
 2. Copie o **Client Id** e o **Client Secret** (aba "Informações do app").
 3. `./build.sh` e envie `dist/bling.oxid` em `/admin/plugins`. Confira as permissões: o plugin recebe nome, CPF/CNPJ e endereço dos clientes.
 4. No plugin, cole o Client Id e o Client Secret, invente um **código de autorização** com 16 caracteres ou mais e ative.
@@ -40,6 +51,7 @@ Quando a loja cancela um pedido (cliente, Admin, MCP ou pagamento que venceu), o
    ```
 
    A loja deve responder "Bling connected".
+   Se o log mostrar `GET /formas-pagamentos: HTTP 403`, abra a forma de pagamento no Bling (**Cadastros > Formas de pagamento**), copie o número dela na barra de endereço e cole em **Bling payment form id for Pix** (ou no campo do meio de pagamento usado).
 6. Para receber do Bling o que muda nas notas, na aba **Webhooks** do aplicativo use a mesma URL do passo 1 e marque o recurso **Nota fiscal**.
 
 ## Comportamento e limites
@@ -50,7 +62,7 @@ Quando a loja cancela um pedido (cliente, Admin, MCP ou pagamento que venceu), o
 - Os dados do cliente ficam no armazenamento do plugin, cifrados, só até o pedido de venda ser criado. Se o pedido for abandonado por falhas, são apagados junto.
 - Pedido com item digital: vai para o Bling, mas a nota não é pedida sozinha.
 - **Ainda não faz:** cancelar ou devolver a NF-e, baixar estoque, NFS-e e NFC-e.
-- Não confirmado com o Bling real: nomes dos escopos, o campo `numeroPedidoLoja` em notas emitidas à mão, o formato exato das respostas de `gerar-nfe`, os nomes "Vendas" e "Cancelado" das situações (há o campo de id na configuração) e se o pedido de venda precisa de mais campos fiscais.
+- Não confirmado com o Bling real: o campo `numeroPedidoLoja` em notas emitidas à mão, o formato exato das respostas de `gerar-nfe` e se a NF-e precisa de mais campos fiscais no pedido de venda.
 
 ## Desenvolvimento
 

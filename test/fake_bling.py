@@ -94,7 +94,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/produtos":
             return self.reply(201, {"data": {"id": self.new("products", body)}})
         if path == "/formas-pagamentos":
-            return self.reply(200, {"data": [{"id": 77, "descricao": "Pix"}]})
+            # Only the static Pix (20), as a new Bling account has, and the catch-all (99) that the
+            # harness payment falls in.
+            found = {"20", "99"} & set(query.get("tiposPagamentos[]", []))
+            return self.reply(200, {"data": [{"id": 77, "descricao": "Pix"}] if found else []})
         if path == "/pedidos/vendas" and method == "GET":
             numbers = query.get("numerosLojas[]", [])
             return self.reply(200, {"data": [{"id": int(i)} for i, s in state["sales"].items()

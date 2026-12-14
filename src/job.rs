@@ -162,15 +162,16 @@ impl Job<'_> {
     }
 
     fn payment_form(&self, client: &mut Client) -> Result<i64, Failure> {
-        let (name, code) = mapping::payment_kind(text(&self.state["data"], "payment_method"));
+        let (name, codes) = mapping::payment_kind(text(&self.state["data"], "payment_method"));
         if let Ok(id) = text(self.config, &format!("payment_form_{name}")).trim().parse() {
             return Ok(id);
         }
-        let cache = format!("form:{code}");
+        let cache = format!("form:{name}");
         if let Some(id) = store::get(&cache)?.as_i64() {
             return Ok(id);
         }
-        let reply = client.call("GET", &format!("/formas-pagamentos?tiposPagamentos%5B%5D={code}&situacao=1"), None)?;
+        let types: String = codes.iter().map(|code| format!("tiposPagamentos%5B%5D={code}&")).collect();
+        let reply = client.call("GET", &format!("/formas-pagamentos?{types}situacao=1"), None)?;
         let id = reply["data"][0]["id"].as_i64().ok_or_else(|| {
             Failure::Error(format!("Bling has no active payment form for {name}: set its id in the plugin settings"))
         })?;
